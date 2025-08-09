@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>点击游戏 - 浏览器版</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #222;
+            color: white;
+            margin: 0;
+            padding: 20px;
+            user-select: none;
+        }
+        #game-container {
+            width: 640px;
+            height: 480px;
+            background-color: #333;
+            border: 2px solid #444;
+            position: relative;
+            overflow: hidden;
+            margin: 0 auto;
+        }
+        #version {
+            position: absolute;
+            right: 10px;
+            top: 6px;
+        }
+        #money-display {
+            position: absolute;
+            left: 10px;
+            top: 8px;
+        }
+        #income-display {
+            position: absolute;
+            left: 310px;
+            top: 8px;
+        }
+        #money-bar {
+            position: absolute;
+            left: 4px;
+            top: 4px;
+            width: 300px;
+            height: 24px;
+            border: 2px solid #444;
+        }
+        #money-fill {
+            position: absolute;
+            left: 2px;
+            top: 2px;
+            height: 20px;
+            background-color: #ff0000;
+        }
+        #money-text {
+            position: absolute;
+            left: 10px;
+            top: 2px;
+            color: white;
+        }
+        #divider1 {
+            position: absolute;
+            left: 8px;
+            top: 36px;
+            width: 624px;
+            height: 1px;
+            background-color: #444;
+        }
+        #menu-title {
+            position: absolute;
+            left: 6px;
+            top: 44px;
+        }
+        .menu-item {
+            position: absolute;
+            left: 8px;
+            cursor: pointer;
+        }
+        .menu-item:hover {
+            color: #ff0;
+        }
+        #divider2 {
+            position: absolute;
+            left: 8px;
+            width: 624px;
+            height: 1px;
+            background-color: #444;
+        }
+        #control-panel {
+            position: absolute;
+            left: 6px;
+        }
+        .stat-line {
+            position: absolute;
+            left: 6px;
+        }
+        .clickable {
+            cursor: pointer;
+        }
+        .clickable:hover {
+            color: #ff0;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="version">v2.1</div>
+        <div id="money-display"></div>
+        <div id="income-display"></div>
+        <div id="money-bar">
+            <div id="money-fill"></div>
+            <div id="money-text"></div>
+        </div>
+        <div id="divider1"></div>
+        <div id="menu-title"></div>
+        <div id="menu-items"></div>
+        <div id="divider2"></div>
+        <div id="control-panel">控制面板 (*/*)</div>
+        <div id="stats"></div>
+    </div>
+
+    <script>
+        // 游戏状态
+        let gameState = {
+            money: 0,
+            money_timeGet: 0,
+            autoA1: 0,
+            autoA2: 0,
+            warehouse1: 3,
+            warehouse2: 0,
+            money_max: 0,
+            money_onceAdd: 1,
+            page: "hub",
+            lastUpdate: Date.now()
+        };
+
+        // 页面配置
+        const pages = {
+            hub: {
+                title: "购买与升级:",
+                items: [
+                    { text: "1.购买", action: () => navigateTo("shop") },
+                    { text: "2.升级", action: () => navigateTo("update") }
+                ]
+            },
+            shop: {
+                title: "购买:",
+                items: [
+                    { text: "0.返回", action: () => navigateTo("hub") },
+                    { text: "1.自动点击 [1] (10$) {0.025/s}", action: () => buyAutoClicker1() },
+                    { text: "2.仓库 [1] (60$) {20}", action: () => buyWarehouse1() }
+                ]
+            },
+            update: {
+                title: "升级:",
+                items: [
+                    { text: "0.返回", action: () => navigateTo("hub") },
+                    { text: "1.自动点击(24$)[0.025/s→0.067/s]", action: () => navigateTo("update_autoA") },
+                    { text: "2.仓库(128$)[20→60]", action: () => navigateTo("update_warehouse") }
+                ]
+            },
+            update_autoA: {
+                title: "升级 > 自动点击:",
+                items: [
+                    { text: "0.返回", action: () => navigateTo("update") },
+                    { text: "1.升级单体", action: () => upgradeAutoClicker() },
+                    { text: "2.升级全部", action: () => upgradeAllAutoClickers() }
+                ]
+            },
+            update_warehouse: {
+                title: "升级 > 仓库:",
+                items: [
+                    { text: "0.返回", action: () => navigateTo("update") },
+                    { text: "1.升级单体", action: () => upgradeWarehouse() },
+                    { text: "2.升级全部", action: () => upgradeAllWarehouses() }
+                ]
+            }
+        };
+
+        // 初始化游戏
+        function initGame() {
+            document.addEventListener('keydown', handleKeyPress);
+            document.getElementById('money-bar').addEventListener('click', manualClick);
+            
+            // 开始游戏循环
+            setInterval(gameLoop, 100);
+            setInterval(updateIncome, 1000);
+            
+            updateUI();
+        }
+
+        // 游戏主循环
+        function gameLoop() {
+            updateUI();
+        }
+
+        // 更新收入
+        function updateIncome() {
+            const income = gameState.autoA1 / 40.0 + gameState.autoA2 / 15.0;
+            gameState.money_timeGet = income;
+            gameState.money += income;
+            gameState.money_max = gameState.warehouse1 * 20 + gameState.warehouse2 * 60;
+            
+            if (gameState.money > gameState.money_max) {
+                gameState.money = gameState.money_max;
+            }
+        }
+
+        // 手动点击
+        function manualClick() {
+            gameState.money += gameState.money_onceAdd;
+            gameState.money_timeGet += gameState.money_onceAdd;
+            updateUI();
+        }
+
+        // 购买自动点击器1
+        function buyAutoClicker1() {
+            if (gameState.money >= 10) {
+                gameState.money -= 10;
+                gameState.autoA1 += 1;
+            }
+        }
+
+        // 购买仓库1
+        function buyWarehouse1() {
+            if (gameState.money >= 60) {
+                gameState.money -= 60;
+                gameState.warehouse1 += 1;
+                gameState.money_max = gameState.warehouse1 * 20 + gameState.warehouse2 * 60;
+            }
+        }
+
+        // 升级自动点击器
+        function upgradeAutoClicker() {
+            if (gameState.money >= 24 && gameState.autoA1 >= 1) {
+                gameState.money -= 24;
+                gameState.autoA1 -= 1;
+                gameState.autoA2 += 1;
+            }
+        }
+
+        // 升级所有自动点击器
+        function upgradeAllAutoClickers() {
+            const upgradesPossible = Math.min(Math.floor(gameState.money / 24), gameState.autoA1);
+            if (upgradesPossible > 0) {
+                gameState.money -= upgradesPossible * 24;
+                gameState.autoA1 -= upgradesPossible;
+                gameState.autoA2 += upgradesPossible;
+            }
+        }
+
+        // 升级仓库
+        function upgradeWarehouse() {
+            if (gameState.money >= 128 && gameState.warehouse1 >= 1) {
+                gameState.money -= 128;
+                gameState.warehouse1 -= 1;
+                gameState.warehouse2 += 1;
+                gameState.money_max = gameState.warehouse1 * 20 + gameState.warehouse2 * 60;
+            }
+        }
+
+        // 升级所有仓库
+        function upgradeAllWarehouses() {
+            const upgradesPossible = Math.min(Math.floor(gameState.money / 128), gameState.warehouse1);
+            if (upgradesPossible > 0) {
+                gameState.money -= upgradesPossible * 128;
+                gameState.warehouse1 -= upgradesPossible;
+                gameState.warehouse2 += upgradesPossible;
+                gameState.money_max = gameState.warehouse1 * 20 + gameState.warehouse2 * 60;
+            }
+        }
+
+        // 导航到指定页面
+        function navigateTo(page) {
+            gameState.page = page;
+            updateUI();
+        }
+
+        // 处理键盘输入
+        function handleKeyPress(e) {
+            if (e.key === '0') {
+                if (gameState.page === "shop" || gameState.page === "update") {
+                    navigateTo("hub");
+                } else if (gameState.page === "update_autoA" || gameState.page === "update_warehouse") {
+                    navigateTo("update");
+                }
+            } else if (e.key === '1') {
+                if (gameState.page === "hub") {
+                    navigateTo("shop");
+                } else if (gameState.page === "shop") {
+                    buyAutoClicker1();
+                } else if (gameState.page === "update") {
+                    navigateTo("update_autoA");
+                } else if (gameState.page === "update_autoA") {
+                    upgradeAutoClicker();
+                }
+            } else if (e.key === '2') {
+                if (gameState.page === "hub") {
+                    navigateTo("update");
+                } else if (gameState.page === "shop") {
+                    buyWarehouse1();
+                } else if (gameState.page === "update") {
+                    navigateTo("update_warehouse");
+                } else if (gameState.page === "update_warehouse") {
+                    upgradeWarehouse();
+                }
+            } else if (e.key === 'a' || e.key === 'A') {
+                manualClick();
+            }
+        }
+
+        // 更新UI
+        function updateUI() {
+            // 更新金钱显示
+            document.getElementById('money-display').textContent = `${gameState.money.toFixed(0)} $`;
+            document.getElementById('money-text').textContent = `${gameState.money.toFixed(0)} $`;
+            
+            // 更新收入显示
+            if (gameState.money >= gameState.money_max) {
+                document.getElementById('income-display').textContent = "Full!";
+            } else {
+                document.getElementById('income-display').textContent = `${gameState.money_timeGet.toFixed(2)}/s`;
+            }
+            
+            // 更新金钱条
+            const fillPercentage = gameState.money_max > 0 ? (gameState.money / gameState.money_max) * 100 : 0;
+            document.getElementById('money-fill').style.width = `${fillPercentage * 2.9}px`;
+            document.getElementById('money-fill').style.backgroundColor = `rgb(255, ${255 - fillPercentage * 2.55}, ${255 - fillPercentage * 2.55})`;
+            document.getElementById('money-text').style.color = fillPercentage > 50 ? "white" : "red";
+            
+            // 更新菜单
+            const currentPage = pages[gameState.page];
+            document.getElementById('menu-title').textContent = currentPage.title;
+            
+            const menuItemsContainer = document.getElementById('menu-items');
+            menuItemsContainer.innerHTML = '';
+            
+            let topPosition = 44 + 20; // 初始位置
+            
+            currentPage.items.forEach((item, index) => {
+                const itemElement = document.createElement('div');
+                itemElement.className = 'menu-item clickable';
+                itemElement.style.top = `${topPosition}px`;
+                itemElement.textContent = item.text;
+                itemElement.addEventListener('click', item.action);
+                menuItemsContainer.appendChild(itemElement);
+                topPosition += 20;
+            });
+            
+            // 更新分割线位置
+            document.getElementById('divider2').style.top = `${topPosition + 8}px`;
+            
+            // 更新控制面板
+            const statsContainer = document.getElementById('stats');
+            statsContainer.innerHTML = '';
+            
+            let statsTopPosition = 60 + 20 * currentPage.items.length + 20;
+            
+            const stat1 = document.createElement('div');
+            stat1.className = 'stat-line';
+            stat1.style.top = `${statsTopPosition}px`;
+            stat1.textContent = `自动点击 [1] ${gameState.autoA1}个 | [2] ${gameState.autoA2}个`;
+            statsContainer.appendChild(stat1);
+            
+            statsTopPosition += 20;
+            
+            const stat2 = document.createElement('div');
+            stat2.className = 'stat-line';
+            stat2.style.top = `${statsTopPosition}px`;
+            stat2.textContent = `仓库 [1] ${gameState.warehouse1}个 | [2] ${gameState.warehouse2}个`;
+            statsContainer.appendChild(stat2);
+        }
+
+        // 启动游戏
+        window.onload = initGame;
+    </script>
+</body>
+</html>
